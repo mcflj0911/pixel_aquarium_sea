@@ -60,42 +60,44 @@ def get_path(filename):
 
 pygame.mixer.init()
 
+
 class Pebble:
     def __init__(self):
-        self.z = random.uniform(0.2, 0.6)
+        # Using the same z and positioning logic from your main.py
+        self.z = random.uniform(0.5, 1.6)
         self.pos_x = random.randint(0, SCREEN_WIDTH)
-
         self.base_y = (SCREEN_HEIGHT - SAND_HEIGHT) + \
                       math.sin(self.pos_x * 0.02) * 5 + \
                       math.cos(self.pos_x * 0.05) * 2
 
-        try:
-            original_img = pygame.image.load(get_path('pebble.png')).convert_alpha()
-            size_var = random.uniform(0.05, 0.12)
-            width = int(original_img.get_width() * self.z * size_var)
-            height = int(original_img.get_height() * self.z * size_var)
-            self.image = pygame.transform.scale(original_img, (width, height))
+        # Procedural Generation instead of loading from disk
+        width = int(random.randint(6, 12) * self.z)
+        height = int(random.randint(4, 8) * self.z)
+        self.image = pygame.Surface((width, height), pygame.SRCALPHA)
 
-            if random.random() > 0.5:
-                self.image = pygame.transform.flip(self.image, True, random.random() > 0.5)
-        except:
-            self.image = pygame.Surface((int(6 * self.z), int(4 * self.z)), pygame.SRCALPHA)
-            pygame.draw.ellipse(self.image, (100, 102, 105), self.image.get_rect())
+        # Pick a base stony color with slight variation
+        gray_val = random.randint(100, 140)
+        base_col = [gray_val, gray_val - 5, gray_val - 10]
+
+        # Apply depth shading once at creation to save CPU cycles per frame
+        shade = 0.4 + (self.z - 0.7) * (0.6 / 0.5)
+        shade = max(0.3, min(1.0, shade))
+        final_col = (int(base_col[0] * shade), int(base_col[1] * shade), int(base_col[2] * shade))
+
+        # Draw the pebble shape
+        pygame.draw.ellipse(self.image, final_col, (0, 0, width, height))
+
+        # Add a tiny "highlight" speck for texture
+        highlight_col = (min(255, final_col[0] + 30), min(255, final_col[1] + 30), min(255, final_col[2] + 30))
+        pygame.draw.ellipse(self.image, highlight_col, (width // 4, height // 4, width // 3, height // 3))
 
     def draw(self, surface):
+        # Using the sink logic to bed the pebble into the sand
         sink = int(8 * self.z)
         rect = self.image.get_rect(midbottom=(self.pos_x, int(self.base_y + sink)))
 
-        temp_img = self.image.copy()
-
-        shade = 0.4 + (self.z - 0.7) * (0.6 / 0.5)
-        shade = max(0.3, min(1.0, shade))
-
-        temp_img.fill((int(255 * shade), int(255 * shade), int(255 * shade)),
-                      special_flags=pygame.BLEND_RGB_MULT)
-
-        surface.blit(temp_img, rect)
-
+        # Blit the pre-shaded image directly
+        surface.blit(self.image, rect)
 def create_pebbles(count=60):
     new_pebbles = []
     for i in range(count):
@@ -111,10 +113,12 @@ def create_pebbles(count=60):
         new_pebbles.append(p)
     return sorted(new_pebbles, key=lambda p: p.z)
 
+
 class Rock:
     def __init__(self, x=None, z=None, y_offset=0):
         self.z = z if z is not None else random.uniform(0.7, 1.2)
         self.pos_x = x if x is not None else random.randint(0, SCREEN_WIDTH)
+
         self.base_y = (SCREEN_HEIGHT - SAND_HEIGHT) + math.sin(self.pos_x * 0.02) * 5 + math.cos(self.pos_x * 0.05) * 2
         self.y_offset = y_offset
 
@@ -148,32 +152,41 @@ class Rock:
 
         surface.blit(temp_img, rect)
 
+
 def create_hardscape():
     new_rocks = []
-    for _ in range(2):
-        cx = random.randint(200, SCREEN_WIDTH - 200)
-        cz = random.uniform(0.7, 1.2)
+    # Define how many main reef "outcroppings" we want
+    num_clusters = random.randint(4, 6)
 
-        cave_w = random.randint(100, 150)
-        cave_h = random.randint(60, 100)
+    for _ in range(num_clusters):
+        # Pick a center for this reef cluster
+        cluster_x = random.randint(50, SCREEN_WIDTH - 50)
+        cluster_z = random.uniform(0.7, 1.2)  # Keep depth consistent per cluster
 
-        for i in range(3):
-            new_rocks.append(Rock(cx - cave_w // 2 + random.randint(-10, 10), cz, y_offset=-(i * 25)))
+        # Decide how many rocks are in this specific outcropping
+        cluster_size = random.randint(3, 8)
 
-        for i in range(3):
-            new_rocks.append(Rock(cx + cave_w // 2 + random.randint(-10, 10), cz, y_offset=-(i * 25)))
+        for i in range(cluster_size):
+            # Rocks get more scattered as we move from the cluster center
+            spread = 20 + (i * 10)
+            x = cluster_x + random.randint(-spread, spread)
 
-        num_roof_rocks = 4
-        for i in range(num_roof_rocks):
-            t = (i + 1) / (num_roof_rocks + 1)
-            rx = cx - cave_w // 2 + (cave_w * t)
+            # Stack rocks more aggressively in the center of clusters
+            # i < 3 ensures the "core" of the reef is taller
+            num_layers = random.randint(1, 3) if i < 3 else 1
 
-            ry = -cave_h * (1 - 4 * (t - 0.5) ** 2)
-            new_rocks.append(Rock(rx + random.randint(-15, 15), cz, y_offset=int(ry - 40)))
+            for layer in range(num_layers):
+                # Vertical stacking with slight horizontal jitter for crags
+                y_off = -(layer * 18)
+                jitter_x = x + random.randint(-10, 10)
 
-    for _ in range(10):
+                new_rocks.append(Rock(x=jitter_x, z=cluster_z, y_offset=y_off))
+
+    # Add a few "stray" rocks in the sandy channels for realism
+    for _ in range(5):
         new_rocks.append(Rock())
 
+    # Standard depth sorting for proper rendering
     return sorted(new_rocks, key=lambda r: (r.z, -r.y_offset))
 
 class TinyShrimp:
@@ -745,6 +758,90 @@ class BlackClownFish(ClownFish):
         self.trim_color = (10, 10, 15)
         self.max_speed = 2.8
 
+
+class SebaeClownFish(ClownFish):
+    def __init__(self, x, y):
+        super().__init__(x, y)
+        self.base_color = (35, 30, 25)  # Dark "Melanistic" body
+        self.accent_color = (255, 200, 20)  # Bright Sebae Yellow
+        self.stripe_color = (250, 250, 255)
+        self.trim_color = (15, 15, 15)
+
+        # Sebae typically have 2 very thick, prominent white bars
+        self.stripes = []
+        for i in range(2):
+            width = random.uniform(22, 30)
+            x_offset = -25 + (60 * i)
+            y_shift = random.uniform(-1, 1)
+            # The first stripe (head) is often taller and wraps the face
+            height_mult = 1.2 if i == 0 else 1.0
+            self.stripes.append({'w': width, 'ox': x_offset, 'oy': y_shift, 'h_m': height_mult})
+
+    def draw(self, surface):
+        self.draw_shadow(surface, 15)
+        z, x, y = self.z, self.pos.x, self.pos.y
+        facing = self.vel.x >= 0
+
+        surf_w, surf_h = int(180 * z), int(140 * z)
+        fish_surf = pygame.Surface((surf_w, surf_h), pygame.SRCALPHA)
+        cx, cy = surf_w // 2, surf_h // 2
+
+        body_color = self.get_depth_color(self.base_color)
+        fin_color = self.get_depth_color(self.accent_color)
+        t = pygame.time.get_ticks() * 0.008
+
+        # 1. Draw Fins First (so they are 'underneath' the body edges)
+        def draw_sebae_fin(rect, color):
+            pygame.draw.ellipse(fish_surf, color, rect)
+            pygame.draw.ellipse(fish_surf, self.trim_color, rect, max(1, int(2 * z)))
+
+        draw_sebae_fin((cx - 20 * z, cy - 35 * z, 55 * z, 30 * z), fin_color)
+        draw_sebae_fin((cx - 10 * z, cy + 10 * z, 35 * z, 28 * z), fin_color)
+
+        sway = math.sin(t) * 8 * z
+        tail_rect = (cx - 75 * z, cy - 20 * z + sway, 35 * z, 42 * z)
+        draw_sebae_fin(tail_rect, fin_color)
+
+        # 2. Draw Body & Snout
+        belly_bulge = max(0, (self.full_threshold - self.hunger) * 0.15 * z)
+        body_rect = pygame.Rect(cx - 50 * z, cy - 25 * z, 100 * z, 50 * z + belly_bulge)
+        pygame.draw.ellipse(fish_surf, body_color, body_rect)
+
+        snout_rect = (cx + 30 * z, cy - 10 * z, 25 * z, 25 * z)
+        pygame.draw.ellipse(fish_surf, fin_color, snout_rect)
+
+        # 3. MASKED STRIPES: Draw stripes only where the body exists
+        # We create a temporary surface just for the body shape to act as a mask
+        stripe_mask = pygame.Surface((surf_w, surf_h), pygame.SRCALPHA)
+        pygame.draw.ellipse(stripe_mask, (255, 255, 255), body_rect)
+
+        # Create a surface for the stripes themselves
+        stripe_layer = pygame.Surface((surf_w, surf_h), pygame.SRCALPHA)
+        for s in self.stripes:
+            sw = s['w'] * z
+            sh = (55 * z + belly_bulge) * s['h_m']  # Slightly taller to ensure it covers vertical span
+            sx = cx + s['ox'] * z
+            sy = cy - (sh / 2) + s['oy'] * z
+            s_rect = (sx, sy, sw, sh)
+            pygame.draw.ellipse(stripe_layer, self.stripe_color, s_rect)
+            # Subtle trim inside the stripe
+            pygame.draw.ellipse(stripe_layer, self.trim_color, s_rect, 1)
+
+        # Blend the stripes with the body mask using BLEND_RGBA_MIN
+        # This keeps only the parts of the stripes that overlap the white body ellipse
+        stripe_layer.blit(stripe_mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+        fish_surf.blit(stripe_layer, (0, 0))
+
+        # 4. Eye (Drawn last so it's on top of everything)
+        ex, ey = int(cx + 35 * z), int(cy - 8 * z)
+        pygame.draw.circle(fish_surf, (255, 255, 255), (ex, ey), int(7 * z))
+        pygame.draw.circle(fish_surf, (10, 10, 10), (ex, ey), int(4 * z))
+
+        # 5. Final Transform and Blit
+        final = fish_surf if facing else pygame.transform.flip(fish_surf, True, False)
+        rotated = pygame.transform.rotate(final, self.angle if facing else -self.angle)
+        surface.blit(rotated, rotated.get_rect(center=(int(x), int(y))))
+
 class YellowTang(Fish):
     def __init__(self, x, y):
         super().__init__(x, y)
@@ -838,9 +935,40 @@ class BlueTrevally(Fish):
         self.spot_color = (0, 255, 255)
 
     def behavior(self, fishes):
+        # 1. Vertical Constraint: Stay away from the bottom
+        # Define a 'soft floor' threshold (e.g., 150 pixels above the sand)
+        bottom_threshold = (SCREEN_HEIGHT - SAND_HEIGHT) - 150
+
+        vision_radius = 200
+        chase_strength = 0.15
+
+        for other in fishes:
+            if other is not self and type(other) is type(self):
+                dist_sq = self.pos.distance_squared_to(other.pos)
+
+                # If within vision but not too close (avoid overlapping)
+                if 400 < dist_sq < (vision_radius ** 2):
+                    # Calculate vector toward the other fish
+                    direction = (other.pos - self.pos).normalize()
+                    # Apply a force to "chase"
+                    self.apply_force(direction * chase_strength)
+                    break  # Only chase one friend at a time to keep it snappy
+
+        if self.pos.y > bottom_threshold:
+            # Calculate how far deep the fish is into the "forbidden" zone
+            depth_penalty = (self.pos.y - bottom_threshold) / 150
+            # Apply an upward steering force proportional to the depth
+            upward_force = pygame.Vector2(0, -0.5 * depth_penalty)
+            self.apply_force(upward_force)
+
+        # 2. Random Movement / Bursts
         if random.random() < 0.03:
-            burst = pygame.Vector2(random.uniform(-3, 3), random.uniform(-1, 1))
+            # Bias random vertical bursts slightly upward (-2 to 1)
+            # instead of the original (-1 to 1)
+            burst = pygame.Vector2(random.uniform(-3, 3), random.uniform(-2, 1))
             self.apply_force(burst)
+
+        # 3. Rotation Logic
         if self.vel.length() > 0.1:
             target_angle = math.degrees(math.atan2(-self.vel.y, abs(self.vel.x)))
             self.angle += (target_angle - self.angle) * self.lerp_speed
@@ -1011,14 +1139,124 @@ def spawn_random_fish(fishes=None):
         (0.05, BlueTrevally, mid_zone - 40),
         (0.10, MoorishIdol, mid_zone - 40),
         (0.15, YellowTang, mid_zone - 40),
-        (0.40, ClownFish, mid_zone - 40),
-        (0.60, BlackClownFish, mid_zone - 40)
+        (0.50, ClownFish, mid_zone - 40),
+        (0.60, SebaeClownFish, mid_zone - 40),
+        (0.40, BlackClownFish, mid_zone - 40)
     ]
     choice = random.random()
     for chance, fish_class, y_pos in spawn_table:
         if choice < chance:
             return fish_class(sx, y_pos)
-    return ClownFish(sx, mid_zone)
+
+    clown_species = [ClownFish, BlackClownFish, SebaeClownFish]
+    selected_species = random.choice(clown_species)
+    return selected_species(sx, mid_zone)
+
+
+class Shark:
+    def __init__(self, speed, z, y_pos, direction):
+        self.direction = direction  # 1 for Right, -1 for Left
+        self.z = z  # Background depth
+        self.pos = pygame.Vector2(-150 if direction == 1 else SCREEN_WIDTH + 150, y_pos)
+        self.speed = speed * direction
+        self.wave_offset = random.uniform(0, math.pi * 2)
+        self.size_mult = z * 0.8
+
+    def update(self):
+        # Move across screen
+        self.pos.x += self.speed
+        # Real shark-like "glide" using sine for subtle vertical movement
+        self.pos.y += math.sin(pygame.time.get_ticks() * 0.002 + self.wave_offset) * 0.5
+
+    def draw(self, surface):
+        z, x, y = self.z, self.pos.x, self.pos.y
+        facing = self.direction == 1
+        t = pygame.time.get_ticks() * 0.01
+
+        # Deep background transparency
+        alpha = int(60 + (self.z * 60))
+
+        # Shark dimensions
+        sw, sh = int(220 * self.size_mult), int(80 * self.size_mult)
+        shark_surf = pygame.Surface((sw, sh), pygame.SRCALPHA)
+        cx, cy = sw // 2, sh // 2
+
+        # Colors - desaturated for distance
+        body_clr = (80, 95, 110, alpha)
+        belly_clr = (140, 150, 160, alpha)
+
+        # 1. Tail (Swaying movement)
+        tail_sway = math.sin(t * 0.5 + self.wave_offset) * 15 * z
+        tail_pts = [(cx - 40 * z, cy), (cx - 90 * z, cy - 35 * z + tail_sway), (cx - 90 * z, cy + 35 * z + tail_sway)]
+        pygame.draw.polygon(shark_surf, body_clr, tail_pts)
+
+        # 2. Body (Fusiform shape)
+        pygame.draw.ellipse(shark_surf, body_clr, (cx - 70 * z, cy - 25 * z, 140 * z, 45 * z))
+        pygame.draw.ellipse(shark_surf, belly_clr, (cx - 50 * z, cy + 5 * z, 100 * z, 15 * z))
+
+        # 3. Fins (Dorsal and Pectoral)
+        pygame.draw.polygon(shark_surf, body_clr,
+                            [(cx - 10 * z, cy - 20 * z), (cx - 25 * z, cy - 50 * z), (cx + 15 * z, cy - 15 * z)])
+        pygame.draw.polygon(shark_surf, body_clr,
+                            [(cx + 10 * z, cy + 10 * z), (cx - 5 * z, cy + 35 * z), (cx + 25 * z, cy + 5 * z)])
+
+        # 4. Eye (Small/Black)
+        pygame.draw.circle(shark_surf, (10, 10, 10, alpha), (int(cx + 45 * z), int(cy - 5 * z)), int(2 * z))
+
+        final = shark_surf if facing else pygame.transform.flip(shark_surf, True, False)
+        surface.blit(final, final.get_rect(center=(int(x), int(y))))
+
+
+class SharkSchool:
+    def __init__(self):
+        self.members = []
+        self.active = False
+        self.cooldown = random.randint(600, 1800)  # Frames between sightings
+
+    def spawn(self):
+        self.active = True
+        direction = random.choice([1, -1])
+
+        # Restrict base_y to the upper portion of the tank (near WATER_TOP)
+        # We use a smaller range to keep the "core" of the school high up
+        base_y = random.randint(WATER_TOP + 20, WATER_TOP + 120)
+
+        num_sharks = random.randint(3, 6)
+        speed = random.uniform(1.5, 2.5)
+
+        for i in range(num_sharks):
+            offset_x = random.randint(-150, 150)
+            # Reduced y-offset to keep the school tight and near the surface
+            offset_y = random.randint(-40, 40)
+
+            z = random.uniform(0.3, 0.5)
+
+            # Ensure the final position doesn't go above the water line
+            final_y = max(WATER_TOP + 30, base_y + offset_y)
+
+            self.members.append(Shark(speed, z, final_y, direction))
+            self.members[-1].pos.x -= (offset_x * direction)
+
+    def update_and_draw(self, surface):
+        if not self.active:
+            self.cooldown -= 1
+            if self.cooldown <= 0:
+                self.spawn()
+            return
+
+        all_gone = True
+        for s in self.members:
+            s.update()
+            s.draw(surface)
+            # Check if shark is still on screen (with margin)
+            if -300 < s.pos.x < SCREEN_WIDTH + 300:
+                all_gone = False
+
+        if all_gone and len(self.members) > 0:
+            self.active = False
+            self.members = []
+            self.cooldown = random.randint(100, 1000)  # Long wait for next school
+
 
 pygame.display.set_caption("Pixel Aquarium")
 screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
@@ -1062,6 +1300,7 @@ except:
 fishes = [spawn_random_fish() for _ in range(30)]
 krills = [Krill() for _ in range(40)]
 shimps = [TinyShrimp() for _ in range(20)]
+shark_school = SharkSchool()
 auto_feed_timer = random.randint(100, 300)
 plants = create_plants()
 grains = [(random.randint(0, SCREEN_WIDTH), random.randint(540, 600), random.choice([(190, 170, 110), (225, 200, 140)]))
@@ -1157,6 +1396,7 @@ while True:
                     fishes.remove(f)
                     fishes.append(spawn_random_fish(fishes))
 
+        shark_school.update_and_draw(screen)
         sorted_f = sorted(fishes, key=lambda f: f.z)
         for f in sorted_f:
             if f.z <= 0.9:
@@ -1232,6 +1472,7 @@ while True:
                     current_state, frame = STATE_WELCOME, 0
                     fishes = [spawn_random_fish() for _ in range(30)]
                     shimps = [TinyShrimp() for _ in range(20)]
+                    shark_school = SharkSchool()
                     krills = [Krill() for _ in range(40)]
                     plants = create_plants()
                     rocks = create_hardscape()
